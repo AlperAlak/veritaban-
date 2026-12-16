@@ -1,0 +1,6 @@
+@OtelApi_HostAddress = http://localhost:5283
+
+GET {{OtelApi_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
