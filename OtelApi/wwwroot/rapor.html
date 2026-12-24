@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>Otel - Aylık Rapor</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+</head>
+<body class="container py-4">
+  <div class="d-flex justify-content-between mb-3">
+    <h1 class="h3">Aylık Doluluk ve Gelir</h1>
+    <a href="yonetici.html" class="btn btn-outline-secondary btn-sm">Geri dön</a>
+  </div>
+  <div id="mesaj" class="alert alert-info d-none"></div>
+  <input id="ay" type="month" class="form-control mb-3" style="max-width: 220px">
+  <table class="table">
+    <thead><tr><th>Oda tipi</th><th>Oda sayısı</th><th>Dolu gece</th><th>Toplam gece</th><th>Doluluk</th><th>Gelir</th></tr></thead>
+    <tbody id="satirlar"></tbody>
+  </table>
+  <div class="row">
+    <div class="col-md-6"><canvas id="doluluk"></canvas></div>
+    <div class="col-md-6"><canvas id="gelir"></canvas></div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="ortak.js"></script>
+  <script>
+    const grafikler = {};
+
+    function ciz(id, baslik, adlar, degerler, renk) {
+      grafikler[id]?.destroy();
+      grafikler[id] = new Chart(al(id), {
+        type: "bar",
+        data: { labels: adlar, datasets: [{ label: baslik, data: degerler, backgroundColor: renk }] },
+        options: { scales: { y: { beginAtZero: true } } }
+      });
+    }
+
+    async function getir() {
+      const [yil, ay] = al("ay").value.split("-").map(Number);
+      if (!yil) return;
+      const rapor = await api(`/api/yonetim/rapor?yil=${yil}&ay=${ay}`);
+      al("satirlar").innerHTML = rapor.map(r => `
+        <tr class="${r.odaTipi === "TOPLAM" ? "fw-bold" : ""}"><td>${temiz(r.odaTipi)}</td><td>${r.odaSayisi}</td>
+        <td>${r.doluOdaGece}</td><td>${r.kullanilabilirOdaGece}</td><td>%${r.dolulukYuzde}</td><td>${tl(r.gelir)}</td></tr>`).join("");
+
+      const tipler = rapor.filter(r => r.odaTipi !== "TOPLAM");
+      const adlar = tipler.map(r => r.odaTipi);
+      ciz("doluluk", "Doluluk (%)", adlar, tipler.map(r => r.dolulukYuzde), "#0d6efd");
+      ciz("gelir", "Gelir (TL)", adlar, tipler.map(r => r.gelir), "#198754");
+    }
+
+    al("ay").value = new Date().toLocaleDateString("sv").slice(0, 7);
+    al("ay").addEventListener("change", () => getir().catch(h => goster(h.message)));
+    getir().catch(h => goster(h.message));
+  </script>
+</body>
+</html>

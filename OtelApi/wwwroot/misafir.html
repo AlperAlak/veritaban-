@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>Otel - Misafir</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+</head>
+<body class="container py-4">
+  <div class="d-flex justify-content-between mb-3">
+    <h1 class="h3">Misafir Sayfası</h1>
+    <button id="cikisYap" class="btn btn-outline-secondary btn-sm">Çıkış yap</button>
+  </div>
+  <div id="mesaj" class="alert alert-info d-none"></div>
+
+  <h2 class="h5">Boş oda ara</h2>
+  <form id="ara" class="d-flex gap-2 mb-3">
+    <input id="giris" type="date" class="form-control" required>
+    <input id="cikis" type="date" class="form-control" required>
+    <button class="btn btn-primary">Ara</button>
+  </form>
+  <table class="table">
+    <thead><tr><th>Oda</th><th>Tip</th><th>Kapasite</th><th>Gece</th><th>Toplam</th><th></th></tr></thead>
+    <tbody id="odalar"></tbody>
+  </table>
+
+  <h2 class="h5 mt-4">Rezervasyonlarım</h2>
+  <table class="table">
+    <thead><tr><th>No</th><th>Oda</th><th>Giriş</th><th>Çıkış</th><th>Durum</th><th>Tutar</th><th></th></tr></thead>
+    <tbody id="rezervasyonlar"></tbody>
+  </table>
+
+  <script>
+    const al = (id) => document.getElementById(id);
+    const tl = (n) => n == null ? "-" : n.toLocaleString("tr-TR") + " TL";
+    const gun = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString("sv");
+
+    // Her isteğe token'ı ekleyen ortak fonksiyon
+    async function api(adres, method = "GET", govde) {
+      const cevap = await fetch(adres, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + sessionStorage.getItem("token")
+        },
+        body: govde ? JSON.stringify(govde) : undefined
+      });
+      if (cevap.status === 401 || cevap.status === 403) {
+        location.href = "giris.html";
+        throw new Error("Giriş gerekli");
+      }
+      const veri = await cevap.json();
+      if (!cevap.ok) throw new Error(veri.mesaj ?? "Bir hata oluştu.");
+      return veri;
+    }
+
+    function goster(yazi) {
+      al("mesaj").textContent = yazi;
+      al("mesaj").classList.remove("d-none");
+    }
+
+    async function odalariGetir() {
+      const odalar = await api(`/api/odalar/bos?giris=${al("giris").value}&cikis=${al("cikis").value}`);
+      al("odalar").innerHTML = odalar.map(o => `
+        <tr><td>${o.odaNo}</td><td>${o.tipAdi}</td><td>${o.kapasite}</td><td>${o.geceSayisi}</td>
+        <td>${tl(o.toplamFiyat)}</td>
+        <td><button class="btn btn-success btn-sm" data-oda="${o.odaId}">Rezervasyon yap</button></td></tr>`).join("");
+    }
+
+    async function rezervasyonlariGetir() {
+      const liste = await api("/api/rezervasyonlar");
+      al("rezervasyonlar").innerHTML = liste.map(r => `
+        <tr><td>${r.rezervasyonId}</td><td>${r.odaNo} (${r.tipAdi})</td>
+        <td>${r.girisTarihi.slice(0, 10)}</td><td>${r.cikisTarihi.slice(0, 10)}</td>
+        <td>${r.durum}</td><td>${tl(r.odaTutari)}</td>
+        <td>${r.iptalEdilebilir ? `<button class="btn btn-outline-danger btn-sm" data-iptal="${r.rezervasyonId}">İptal et</button>` : ""}</td></tr>`).join("");
+    }
+
+    al("ara").addEventListener("submit", (e) => {
+      e.preventDefault();
+      odalariGetir().catch(h => goster(h.message));
+    });
+
+    al("odalar").addEventListener("click", async (e) => {
+      const odaId = e.target.dataset.oda;
+      if (!odaId) return;
+      try {
+        const sonuc = await api("/api/rezervasyonlar", "POST",
+          { odaId: Number(odaId), giris: al("giris").value, cikis: al("cikis").value });
+        goster(sonuc.mesaj);
+        await odalariGetir();
+        await rezervasyonlariGetir();
+      } catch (h) { goster(h.message); }
+    });
+
+    al("rezervasyonlar").addEventListener("click", async (e) => {
+      const id = e.target.dataset.iptal;
+      if (!id) return;
+      try {
+        goster((await api(`/api/rezervasyonlar/${id}/iptal`, "PUT")).mesaj);
+        await rezervasyonlariGetir();
+      } catch (h) { goster(h.message); }
+    });
+
+    al("cikisYap").addEventListener("click", () => {
+      sessionStorage.removeItem("token");
+      location.href = "giris.html";
+    });
+
+    al("giris").value = gun(20);
+    al("cikis").value = gun(23);
+    rezervasyonlariGetir().catch(h => goster(h.message));
+  </script>
+</body>
+</html>

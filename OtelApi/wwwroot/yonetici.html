@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>Otel - Yönetici</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+</head>
+<body class="container py-4">
+  <div class="d-flex justify-content-between mb-3">
+    <h1 class="h3">Yönetici</h1>
+    <a href="rapor.html" class="btn btn-success btn-sm">Aylık rapor</a>
+    <button onclick="cikisYap()" class="btn btn-outline-secondary btn-sm">Çıkış yap</button>
+  </div>
+  <div id="mesaj" class="alert alert-info d-none sticky-top"></div>
+
+  <div id="sekmeler" class="btn-group mb-3"></div>
+  <form id="form" class="card p-3 mb-3">
+    <h2 id="formBaslik" class="h6"></h2>
+    <div id="alanlar" class="row g-2 mb-2"></div>
+    <div>
+      <button class="btn btn-primary btn-sm">Kaydet</button>
+      <button id="vazgec" type="button" class="btn btn-outline-secondary btn-sm">Temizle</button>
+    </div>
+  </form>
+  <table class="table"><thead id="baslik"></thead><tbody id="liste"></tbody></table>
+
+  <script src="ortak.js"></script>
+  <script>
+    // Her sekmenin adresi, kimlik alanı ve form alanları
+    const bolumler = {
+              "Personel": { adres: "Personeller", id: "personelId", alanlar: [
+        { ad: "ad", etiket: "Ad" },
+        { ad: "soyad", etiket: "Soyad" },
+        { ad: "gorev", etiket: "Görev" },
+        { ad: "telefon", etiket: "Telefon", bosOlabilir: true },
+        { ad: "email", etiket: "E-posta", tur: "email" },
+        { ad: "rol", etiket: "Rol", secenekler: ["Resepsiyon", "Yonetici"] },
+        { ad: "sifre", etiket: "Şifre", tur: "password", bosOlabilir: true }] },
+      "Oda tipleri": { adres: "OdaTipleri", id: "odaTipiId", alanlar: [
+        { ad: "tipAdi", etiket: "Tip adı" },
+        { ad: "kapasite", etiket: "Kapasite", tur: "number" },
+        { ad: "aciklama", etiket: "Açıklama", bosOlabilir: true }] },
+      "Odalar": { adres: "OdaKayitlari", id: "odaId", alanlar: [
+        { ad: "odaNo", etiket: "Oda no" },
+        { ad: "odaTipiId", etiket: "Oda tipi", tur: "tip" },
+        { ad: "kat", etiket: "Kat", tur: "number" },
+        { ad: "durum", etiket: "Durum", secenekler: ["Bos", "Bakimda"] }] },
+      "Sezon fiyatları": { adres: "SezonFiyatlari", id: "sezonFiyatiId", alanlar: [
+        { ad: "odaTipiId", etiket: "Oda tipi", tur: "tip" },
+        { ad: "baslangicTarihi", etiket: "Başlangıç", tur: "date" },
+        { ad: "bitisTarihi", etiket: "Bitiş", tur: "date" },
+        { ad: "gecelikFiyat", etiket: "Gecelik fiyat", tur: "number", adim: "0.01" }] },
+      "Ek hizmetler": { adres: "EkHizmetler", id: "ekHizmetId", alanlar: [
+        { ad: "hizmetAdi", etiket: "Hizmet adı" },
+        { ad: "birimFiyat", etiket: "Birim fiyat", tur: "number", adim: "0.01" }] }
+        
+    };
+
+    let bolum, kayitlar = [], tipler = [], duzenlenen = null;
+    const adres = () => "/api/yonetim/" + bolum.adres;
+
+    function hucre(alan, deger) {
+      if (alan.tur === "tip") return temiz(tipler.find(t => t.odaTipiId === deger)?.tipAdi);
+      if (alan.tur === "date") return deger.slice(0, 10);
+      return temiz(deger);
+    }
+
+    function kutu(alan) {
+      const ortak = `name="${alan.ad}" ${alan.bosOlabilir ? "" : "required"}`;
+      if (alan.tur === "tip" || alan.secenekler) {
+        const secenekler = alan.secenekler
+          ? alan.secenekler.map(s => `<option>${s}</option>`)
+          : tipler.map(t => `<option value="${t.odaTipiId}">${temiz(t.tipAdi)}</option>`);
+        return `<select class="form-select" ${ortak}>${secenekler.join("")}</select>`;
+      }
+      return `<input class="form-control" type="${alan.tur ?? "text"}" step="${alan.adim ?? 1}" ${ortak}>`;
+    }
+
+    // kayit verilirse düzenleme, verilmezse yeni kayıt formu açar
+    function formuAc(kayit) {
+      duzenlenen = kayit ? kayit[bolum.id] : null;
+      al("formBaslik").textContent = kayit ? "Kaydı düzenle" : "Yeni kayıt";
+      al("alanlar").innerHTML = bolum.alanlar.map(a =>
+        `<div class="col"><label class="form-label small">${a.etiket}</label>${kutu(a)}</div>`).join("");
+      if (!kayit) return;
+      for (const a of bolum.alanlar) {
+        const e = al("form").elements[a.ad];
+        const deger = a.tur === "date" ? kayit[a.ad].slice(0, 10) : kayit[a.ad] ?? "";
+        if (a.secenekler && !a.secenekler.includes(deger)) e.add(new Option(deger));
+        e.value = deger;
+      }
+    }
+
+    async function yenile() {
+      tipler = await api("/api/yonetim/OdaTipleri");
+      kayitlar = await api(adres());
+      al("baslik").innerHTML = "<tr>" + bolum.alanlar.map(a => `<th>${a.etiket}</th>`).join("") + "<th></th></tr>";
+      al("liste").innerHTML = kayitlar.map((k, i) => "<tr>" +
+        bolum.alanlar.map(a => `<td>${hucre(a, k[a.ad])}</td>`).join("") +
+        `<td class="text-end"><button class="btn btn-outline-primary btn-sm" data-duzenle="${i}">Düzenle</button>
+         <button class="btn btn-outline-danger btn-sm" data-sil="${k[bolum.id]}">Sil</button></td></tr>`).join("");
+      formuAc();
+    }
+
+    async function yap(islem) {
+      try {
+        const sonuc = await islem();
+        if (sonuc?.mesaj) goster(sonuc.mesaj);
+      } catch (h) { goster(h.message); }
+    }
+
+    function sekmeAc(ad) {
+      bolum = bolumler[ad];
+      for (const b of al("sekmeler").children) b.classList.toggle("active", b.textContent === ad);
+      yap(yenile);
+    }
+
+    al("sekmeler").innerHTML = Object.keys(bolumler).map(ad =>
+      `<button class="btn btn-outline-primary">${ad}</button>`).join("");
+    al("sekmeler").addEventListener("click", (e) => {
+      if (bolumler[e.target.textContent]) sekmeAc(e.target.textContent);
+    });
+
+    al("form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const veri = Object.fromEntries(new FormData(al("form")));
+      yap(async () => {
+        const s = duzenlenen
+          ? await api(`${adres()}/${duzenlenen}`, "PUT", veri)
+          : await api(adres(), "POST", veri);
+        await yenile();
+        return s;
+      });
+    });
+
+    al("vazgec").addEventListener("click", () => formuAc());
+
+    al("liste").addEventListener("click", (e) => {
+      const { duzenle, sil } = e.target.dataset;
+      if (duzenle) { formuAc(kayitlar[duzenle]); scrollTo(0, 0); }
+      if (sil && confirm("Bu kayıt silinsin mi?"))
+        yap(async () => { const s = await api(`${adres()}/${sil}`, "DELETE"); await yenile(); return s; });
+    });
+
+    sekmeAc("Oda tipleri");
+  </script>
+</body>
+</html>
